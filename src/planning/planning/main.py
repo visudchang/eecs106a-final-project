@@ -1,10 +1,10 @@
 import copy
+from builtin_interfaces.msg import Duration as MsgDuration
 from control_msgs.action import FollowJointTrajectory
 from controller_manager_msgs.srv import SwitchController
-from geometry_msgs.msg import PointStamped, Pose
-from moveit_msgs.msg import CollisionObject, PlanningScene
-from moveit_msgs.srv import ApplyPlanningScene
-from planning.ik import IKPlanner
+from geometry_msgs.msg import PointStamped, Pose, PoseStamped
+from moveit_msgs.msg import CollisionObject, Constraints, JointConstraint, PlanningScene
+from moveit_msgs.srv import ApplyPlanningScene, GetMotionPlan, GetPositionIK
 import rclpy
 from rclpy.action import ActionClient
 from rclpy.duration import Duration
@@ -14,14 +14,93 @@ from sensor_msgs.msg import JointState
 from shape_msgs.msg import SolidPrimitive
 from std_srvs.srv import Trigger
 
+try:
+    from planning.ik import IKPlanner as _ExternalIKPlanner
+except ImportError:
+    _ExternalIKPlanner = None
+
+
+class _FallbackIKPlanner:
+    def __init__(self, node: Node):
+        self.node = node
+        self.ik_client = node.create_client(GetPositionIK, '/compute_ik')
+        self.plan_client = node.create_client(GetMotionPlan, '/plan_kinematic_path')
+
+    def compute_ik(
+        self,
+        current_joint_state: JointState,
+        x: float,
+        y: float,
+        z: float,
+        qx: float = 0.0,
+        qy: float = 1.0,
+        qz: float = 0.0,
+        qw: float = 0.0,
+    ):
+        if not self.ik_client.wait_for_service(timeout_sec=3.0):
+            return None
+        pose = PoseStamped()
+        pose.header.frame_id = 'base_link'
+        pose.pose.position.x = float(x)
+        pose.pose.position.y = float(y)
+        pose.pose.position.z = float(z)
+        pose.pose.orientation.x = float(qx)
+        pose.pose.orientation.y = float(qy)
+        pose.pose.orientation.z = float(qz)
+        pose.pose.orientation.w = float(qw)
+
+        req = GetPositionIK.Request()
+        req.ik_request.group_name = 'ur_manipulator'
+        req.ik_request.ik_link_name = 'tool0'
+        req.ik_request.avoid_collisions = True
+        req.ik_request.timeout = MsgDuration(sec=5)
+        req.ik_request.robot_state.joint_state = current_joint_state
+        req.ik_request.pose_stamped = pose
+
+        fut = self.ik_client.call_async(req)
+        rclpy.spin_until_future_complete(self.node, fut, timeout_sec=6.0)
+        res = fut.result()
+        if res is None or res.error_code.val != res.error_code.SUCCESS:
+            return None
+        return res.solution.joint_state
+
+    def plan_to_joints(self, target_joint_state: JointState):
+        if not self.plan_client.wait_for_service(timeout_sec=3.0):
+            return None
+        req = GetMotionPlan.Request()
+        req.motion_plan_request.group_name = 'ur_manipulator'
+        req.motion_plan_request.allowed_planning_time = 5.0
+        req.motion_plan_request.planner_id = 'RRTConnectkConfigDefault'
+
+        constraints = Constraints()
+        for name, pos in zip(target_joint_state.name, target_joint_state.position):
+            constraints.joint_constraints.append(
+                JointConstraint(
+                    joint_name=name,
+                    position=float(pos),
+                    tolerance_above=0.01,
+                    tolerance_below=0.01,
+                    weight=1.0,
+                )
+            )
+        req.motion_plan_request.goal_constraints.append(constraints)
+
+        fut = self.plan_client.call_async(req)
+        rclpy.spin_until_future_complete(self.node, fut, timeout_sec=6.0)
+        res = fut.result()
+        if res is None or res.motion_plan_response.error_code.val != 1:
+            return None
+        return res.motion_plan_response.trajectory
+
+
 TAPE_SETTLE_SEC = 1.0
 CUP_SETTLE_SEC = 1.0
 
-# Physical dimensions (meters) — measure and update for your hardware
+# Physical dimensions (meters) — measure and update for your setup
 GRIPPER_LENGTH = 0.14        # wrist_3_link to fingertips along tool axis
-CUP_HEIGHT = 0.10            # cup height from bottom to top ArUco tag
+CUP_HEIGHT = 0.10            # cup height from bottom rim to top ArUco tag
 CUP_DIAMETER = 0.075         # outer diameter of cup
-CUP_GAP = 0.015              # gap between left and right base cups
+CUP_GAP = 0.015              # spacing between left and right base cups
 PRE_GRASP_CLEARANCE = 0.05   # clearance above top of cup before descending
 TABLE_CLEARANCE = 0.01       # minimum clearance above support surface
 
@@ -56,7 +135,7 @@ class PyramidCupStacker(Node):
         self.switch_cli = self.create_client(SwitchController, '/controller_manager/switch_controller')
         self.scene_cli = self.create_client(ApplyPlanningScene, '/apply_planning_scene')
 
-        self.ik_planner = IKPlanner()
+        self.ik_planner = _ExternalIKPlanner() if _ExternalIKPlanner is not None else _FallbackIKPlanner(self)
 
         self.joint_state = None
         self.start_joints = None
