@@ -1,0 +1,6 @@
+frame_id: base_link
+world_obstacles:
+  - id: work_table
+    size: [1.2, 1.2, 0.04]
+    center: [0.0, 0.55, -0.22]
+attached_obstacles: []
