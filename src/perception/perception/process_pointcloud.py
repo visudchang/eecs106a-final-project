@@ -44,7 +44,7 @@ class TapePointCloudNode(Node):
         self.tape_points_pub = self.create_publisher(PointCloud2, '/tape_points', 1)
         self.bounds_pub = self.create_publisher(MarkerArray, '/filter_planes', 1)
 
-        self.get_logger().info('TapePointCloudNode ready for blue tape localization')
+        self.get_logger().info('TapePointCloudNode initialized')
 
     def pointcloud_callback(self, msg: PointCloud2):
         source_frame = msg.header.frame_id
