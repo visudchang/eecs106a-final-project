@@ -30,8 +30,8 @@ class ArucoCupDetector(Node):
         self.camera_info_topic = self.declare_parameter(
             'camera_info_topic', '/camera/camera/color/camera_info'
         ).value
-        self.marker_length = float(self.declare_parameter('marker_length', 0.04).value)
-        dict_name = self.declare_parameter('aruco_dict', 'DICT_4X4_50').value
+        self.marker_length = float(self.declare_parameter('marker_length', 0.05).value)
+        dict_name = self.declare_parameter('aruco_dict', 'DICT_5X5_50').value
         tag_ids = self.declare_parameter('tag_ids', [1, 2, 3]).value
         self.tag_ids = [int(i) for i in tag_ids]
 
@@ -69,7 +69,8 @@ class ArucoCupDetector(Node):
         self.vis_pub = self.create_publisher(MarkerArray, '/aruco_markers', 1)
 
         self.get_logger().info(
-            f'ArucoCupDetector listening on {self.image_topic} for tags {self.tag_ids}'
+            f'ArucoCupDetector listening on {self.image_topic} for tags {self.tag_ids} '
+            f'using {dict_name}'
         )
 
     def camera_info_callback(self, msg: CameraInfo):
@@ -134,18 +135,30 @@ class ArucoCupDetector(Node):
         gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
         corners, ids, _ = self._detect_markers(gray)
         if ids is None or len(ids) == 0:
+            self.get_logger().info(
+                'No ArUco markers detected in the camera image.',
+                throttle_duration_sec=3.0,
+            )
             return
 
+        detected_ids = [int(raw_id) for raw_id in ids.flatten()]
+        self.get_logger().info(
+            f'Detected ArUco marker IDs: {detected_ids}',
+            throttle_duration_sec=2.0,
+        )
         source_frame = msg.header.frame_id or 'camera_color_optical_frame'
         marker_array = MarkerArray()
 
-        for idx, raw_id in enumerate(ids.flatten()):
-            tag_id = int(raw_id)
+        for idx, tag_id in enumerate(detected_ids):
             if tag_id not in self.cup_pubs:
                 continue
 
             tvec = self._estimate_marker_tvec_cam(corners[idx])
             if tvec is None:
+                self.get_logger().warn(
+                    f'Could not estimate pose for ArUco marker {tag_id}.',
+                    throttle_duration_sec=2.0,
+                )
                 continue
 
             pt_base = self._transform_point_to_target(tvec, source_frame, msg.header.stamp)
@@ -184,7 +197,8 @@ def main(args=None):
         pass
     finally:
         node.destroy_node()
-        rclpy.shutdown()
+        if rclpy.ok():
+            rclpy.shutdown()
 
 
 if __name__ == '__main__':

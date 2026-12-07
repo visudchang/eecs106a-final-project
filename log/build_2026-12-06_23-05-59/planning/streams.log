@@ -1,0 +1,28 @@
+[0.708s] Invoking command in '/home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/src/planning': AMENT_PREFIX_PATH=/home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/perception:${AMENT_PREFIX_PATH} PYTHONPATH=/home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/build/planning/prefix_override:/usr/lib/python3/dist-packages/colcon_core/task/python/colcon_distutils_commands:/home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/planning/lib/python3.10/site-packages:/home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/perception/lib/python3.10/site-packages:${PYTHONPATH} /usr/bin/python3 -W ignore:setup.py install is deprecated -W ignore:easy_install command is deprecated setup.py egg_info --egg-base ../../build/planning build --build-base /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/build/planning/build install --record /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/build/planning/install.log --install-scripts $base/lib/planning --single-version-externally-managed install_data
+[0.955s] running egg_info
+[0.957s] writing ../../build/planning/planning.egg-info/PKG-INFO
+[0.960s] writing dependency_links to ../../build/planning/planning.egg-info/dependency_links.txt
+[0.964s] writing entry points to ../../build/planning/planning.egg-info/entry_points.txt
+[0.967s] writing requirements to ../../build/planning/planning.egg-info/requires.txt
+[0.970s] writing top-level names to ../../build/planning/planning.egg-info/top_level.txt
+[0.982s] reading manifest file '../../build/planning/planning.egg-info/SOURCES.txt'
+[0.985s] writing manifest file '../../build/planning/planning.egg-info/SOURCES.txt'
+[0.988s] running build
+[0.989s] running build_py
+[0.992s] running install
+[0.993s] running install_lib
+[1.000s] running install_data
+[1.002s] copying package.xml -> /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/planning/share/planning
+[1.009s] creating /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/planning/share/planning/launch
+[1.011s] copying launch/final_project_bringup.launch.py -> /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/planning/share/planning/launch
+[1.016s] running install_egg_info
+[1.022s] removing '/home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/planning/lib/python3.10/site-packages/planning-0.0.0-py3.10.egg-info' (and everything under it)
+[1.033s] Copying ../../build/planning/planning.egg-info to /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/planning/lib/python3.10/site-packages/planning-0.0.0-py3.10.egg-info
+[1.074s] running install_scripts
+[1.110s] Installing aruco_detector script to /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/planning/lib/planning
+[1.114s] Installing ik script to /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/planning/lib/planning
+[1.117s] Installing main script to /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/planning/lib/planning
+[1.122s] Installing planning_scene_obstacles script to /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/planning/lib/planning
+[1.125s] Installing tf script to /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/planning/lib/planning
+[1.130s] writing list of installed files to '/home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/build/planning/install.log'
+[1.155s] Invoked command in '/home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/src/planning' returned '0': AMENT_PREFIX_PATH=/home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/perception:${AMENT_PREFIX_PATH} PYTHONPATH=/home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/build/planning/prefix_override:/usr/lib/python3/dist-packages/colcon_core/task/python/colcon_distutils_commands:/home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/planning/lib/python3.10/site-packages:/home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/perception/lib/python3.10/site-packages:${PYTHONPATH} /usr/bin/python3 -W ignore:setup.py install is deprecated -W ignore:easy_install command is deprecated setup.py egg_info --egg-base ../../build/planning build --build-base /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/build/planning/build install --record /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/build/planning/install.log --install-scripts $base/lib/planning --single-version-externally-managed install_data

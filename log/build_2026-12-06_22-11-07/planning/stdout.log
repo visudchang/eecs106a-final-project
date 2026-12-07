@@ -1,0 +1,29 @@
+running egg_info
+creating ../../build/planning/planning.egg-info
+writing ../../build/planning/planning.egg-info/PKG-INFO
+writing dependency_links to ../../build/planning/planning.egg-info/dependency_links.txt
+writing entry points to ../../build/planning/planning.egg-info/entry_points.txt
+writing requirements to ../../build/planning/planning.egg-info/requires.txt
+writing top-level names to ../../build/planning/planning.egg-info/top_level.txt
+writing manifest file '../../build/planning/planning.egg-info/SOURCES.txt'
+reading manifest file '../../build/planning/planning.egg-info/SOURCES.txt'
+writing manifest file '../../build/planning/planning.egg-info/SOURCES.txt'
+running build
+running install
+running install_data
+creating /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/planning/share/ament_index
+creating /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/planning/share/ament_index/resource_index
+creating /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/planning/share/ament_index/resource_index/packages
+copying resource/planning -> /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/planning/share/ament_index/resource_index/packages
+copying package.xml -> /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/planning/share/planning
+creating /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/planning/share/planning/config
+copying config/obstacles.yaml -> /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/planning/share/planning/config
+running install_egg_info
+Copying ../../build/planning/planning.egg-info to /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/planning/lib/python3.10/site-packages/planning-0.0.0-py3.10.egg-info
+running install_scripts
+Installing aruco_detector script to /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/planning/lib/planning
+Installing ik script to /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/planning/lib/planning
+Installing main script to /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/planning/lib/planning
+Installing planning_scene_obstacles script to /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/planning/lib/planning
+Installing tf script to /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/planning/lib/planning
+writing list of installed files to '/home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/build/planning/install.log'

@@ -17,9 +17,9 @@ class TapePointCloudNode(Node):
     def __init__(self):
         super().__init__('process_pointcloud')
         self.target_frame = self.declare_parameter('target_frame', 'base_link').value
-        self.max_y = float(self.declare_parameter('max_y', 0.59).value)
-        self.min_z = float(self.declare_parameter('min_z', -0.18).value)
-        self.max_z = float(self.declare_parameter('max_z', 0.15).value)
+        self.max_y = float(self.declare_parameter('max_y', 0.80).value)
+        self.min_z = float(self.declare_parameter('min_z', -0.59).value)
+        self.max_z = float(self.declare_parameter('max_z', 0.575).value)
 
         # HSV range for blue tape in OpenCV (H: 0..179, S: 0..255, V: 0..255)
         self.tape_h_min = int(self.declare_parameter('tape_h_min', 100).value)

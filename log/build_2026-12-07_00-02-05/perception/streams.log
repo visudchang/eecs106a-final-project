@@ -1,0 +1,24 @@
+[0.706s] Invoking command in '/home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/src/perception': PYTHONPATH=/home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/build/perception/prefix_override:/usr/lib/python3/dist-packages/colcon_core/task/python/colcon_distutils_commands:/home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/perception/lib/python3.10/site-packages:${PYTHONPATH} /usr/bin/python3 -W ignore:setup.py install is deprecated -W ignore:easy_install command is deprecated setup.py egg_info --egg-base ../../build/perception build --build-base /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/build/perception/build install --record /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/build/perception/install.log --install-scripts $base/lib/perception --single-version-externally-managed install_data
+[0.947s] running egg_info
+[0.949s] writing ../../build/perception/perception.egg-info/PKG-INFO
+[0.954s] writing dependency_links to ../../build/perception/perception.egg-info/dependency_links.txt
+[0.956s] writing entry points to ../../build/perception/perception.egg-info/entry_points.txt
+[0.958s] writing requirements to ../../build/perception/perception.egg-info/requires.txt
+[0.962s] writing top-level names to ../../build/perception/perception.egg-info/top_level.txt
+[0.969s] reading manifest file '../../build/perception/perception.egg-info/SOURCES.txt'
+[0.972s] writing manifest file '../../build/perception/perception.egg-info/SOURCES.txt'
+[0.976s] running build
+[0.976s] running build_py
+[0.980s] copying perception/process_pointcloud.py -> /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/build/perception/build/lib/perception
+[0.984s] running install
+[0.988s] running install_lib
+[0.988s] copying /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/build/perception/build/lib/perception/process_pointcloud.py -> /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/perception/lib/python3.10/site-packages/perception
+[0.994s] byte-compiling /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/perception/lib/python3.10/site-packages/perception/process_pointcloud.py to process_pointcloud.cpython-310.pyc
+[1.004s] running install_data
+[1.006s] running install_egg_info
+[1.010s] removing '/home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/perception/lib/python3.10/site-packages/perception-0.0.0-py3.10.egg-info' (and everything under it)
+[1.021s] Copying ../../build/perception/perception.egg-info to /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/perception/lib/python3.10/site-packages/perception-0.0.0-py3.10.egg-info
+[1.062s] running install_scripts
+[1.101s] Installing process_pointcloud script to /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/perception/lib/perception
+[1.105s] writing list of installed files to '/home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/build/perception/install.log'
+[1.132s] Invoked command in '/home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/src/perception' returned '0': PYTHONPATH=/home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/build/perception/prefix_override:/usr/lib/python3/dist-packages/colcon_core/task/python/colcon_distutils_commands:/home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/install/perception/lib/python3.10/site-packages:${PYTHONPATH} /usr/bin/python3 -W ignore:setup.py install is deprecated -W ignore:easy_install command is deprecated setup.py egg_info --egg-base ../../build/perception build --build-base /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/build/perception/build install --record /home/cc/ee106a/fa26/class/ee106a-adg/ros_workspaces/eecs106a-final-project/build/perception/install.log --install-scripts $base/lib/perception --single-version-externally-managed install_data

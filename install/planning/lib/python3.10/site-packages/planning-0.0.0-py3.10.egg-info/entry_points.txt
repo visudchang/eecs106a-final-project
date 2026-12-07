@@ -1,0 +1,7 @@
+[console_scripts]
+aruco_detector = planning.aruco_detector:main
+ik = planning.ik:main
+main = planning.main:main
+planning_scene_obstacles = planning.planning_scene_obstacles:main
+tf = planning.static_tf_transform:main
+
