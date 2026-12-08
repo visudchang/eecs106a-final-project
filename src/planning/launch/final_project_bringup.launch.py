@@ -2,17 +2,19 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, TimerAction
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 
 def generate_launch_description():
     ur_type = LaunchConfiguration('ur_type')
     launch_rviz = LaunchConfiguration('launch_rviz')
     launch_moveit = LaunchConfiguration('launch_moveit')
+    run_pick_place = LaunchConfiguration('run_pick_place')
 
     moveit_launch = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
@@ -73,6 +75,50 @@ def generate_launch_description():
         ],
     )
 
+    aruco_detector_node = Node(
+        package='planning',
+        executable='aruco_detector',
+        name='aruco_cup_detector',
+        output='screen',
+        # Physical side length of the printed tag (black square, not the white border).
+        parameters=[
+            {
+                'marker_length': ParameterValue(
+                    LaunchConfiguration('marker_length'), value_type=float
+                )
+            }
+        ],
+    )
+
+    # The pick-and-place node waits for MoveIt, the trajectory controller and
+    # /toggle_gripper itself; the delay only keeps startup logs readable.
+    pick_place_node = TimerAction(
+        period=5.0,
+        actions=[
+            Node(
+                package='planning',
+                executable='main',
+                name='pyramid_test_runner',
+                output='screen',
+                parameters=[
+                    {
+                        'test_mode': LaunchConfiguration('test_mode'),
+                        'dry_run': ParameterValue(
+                            LaunchConfiguration('dry_run'), value_type=bool
+                        ),
+                        'velocity_scale': ParameterValue(
+                            LaunchConfiguration('velocity_scale'), value_type=float
+                        ),
+                        'acceleration_scale': ParameterValue(
+                            LaunchConfiguration('acceleration_scale'), value_type=float
+                        ),
+                    }
+                ],
+                condition=IfCondition(run_pick_place),
+            )
+        ],
+    )
+
     return LaunchDescription(
         [
             DeclareLaunchArgument('ur_type', default_value='ur7e'),
@@ -82,10 +128,34 @@ def generate_launch_description():
                 default_value='true',
                 description='Set false if MoveIt is already running.',
             ),
+            DeclareLaunchArgument(
+                'run_pick_place',
+                default_value='false',
+                description='true = also start the cup-stacking node, which MOVES THE ARM.',
+            ),
+            DeclareLaunchArgument(
+                'test_mode',
+                default_value='all',
+                description='test1 = Cup 1 only, test2 = Cups 1-2, all = full pyramid.',
+            ),
+            DeclareLaunchArgument(
+                'marker_length',
+                default_value='0.0254',
+                description='ArUco tag side length in meters (1 inch).',
+            ),
+            DeclareLaunchArgument(
+                'dry_run',
+                default_value='false',
+                description='true = detect and check reachability only; the arm does not move.',
+            ),
+            DeclareLaunchArgument('velocity_scale', default_value='0.15'),
+            DeclareLaunchArgument('acceleration_scale', default_value='0.15'),
             moveit_launch,
             realsense_launch,
             perception_node,
             planning_tf_node,
             planning_scene_obstacles_node,
+            aruco_detector_node,
+            pick_place_node,
         ]
     )
