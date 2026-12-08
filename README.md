@@ -36,12 +36,52 @@ Useful launch arguments:
 | argument | default | meaning |
 |---|---|---|
 | `dry_run` | `false` | `true` = detect and check reachability only, no motion |
-| `test_mode` | `all` | `test1`…`test5` = build cups 1 to N, `all` = all six; `cupN` = only cup N, the cups before it already standing |
+| `test_mode` | `all` | `test1`…`test9` = build cups 1 to N, `all` = 6-cup pyramid, `all10` = 10-cup four-high pyramid; `cupN` = only cup N, the cups before it already standing; `restack` / `restack10` = nest a standing pyramid (see below) |
 | `velocity_scale` / `acceleration_scale` | `0.15` | fraction of max joint speed/accel |
 | `run_pick_place` | `false` | `true` = also start the stacking node (moves the arm) |
 | `launch_moveit` | `true` | `false` if MoveIt is already running |
 
 Example first test: `ros2 launch planning final_project_bringup.launch.py run_pick_place:=true test_mode:=test1 velocity_scale:=0.1 acceleration_scale:=0.1`
+
+### 10-cup (four-high) pyramid
+
+Cups 7-10 (tags 7-10) extend the 6-cup pyramid on the right_sign_x side:
+
+```
+          10
+        6    9
+      3    5    8
+    1    2    4    7
+```
+
+Cup 7 goes beside Cup 4, 8 on 4-7, 9 on 5-8, 10 on 6-9. Build it with `test_mode:=all10`
+(or `test6`…`test9`, `cup7`…`cup10`). The bottom row is 3 cup spacings (~21 cm) long, so leave that
+space free to the right of the tape and keep the waiting cups clear of it.
+
+### Restacking (separate mode)
+
+`test_mode:=restack` (6-cup pyramid) and `test_mode:=restack10` (10-cup pyramid) are independent of
+building: start with the full pyramid already standing (built by the robot or by hand). The pyramid is
+taken apart from the top (6, 5, 3, 4, 2, 1, or 10, 9, 6, 8, 5, 3, 7, 4, 2, 1) and every cup is nested,
+still upside down, in one vertical column beside Cup 1. Only the top cup's tag has to be visible from
+the start pose; hidden cups are located from the pyramid layout and re-measured from above before
+each pick.
+
+```bash
+ros2 run planning main --ros-args -p test_mode:=restack -p dry_run:=true            # reachability only
+ros2 run planning main --ros-args -p test_mode:=restack -p restack_cups:=1 \
+  -p velocity_scale:=0.1 -p acceleration_scale:=0.1                                   # first cup only
+ros2 run planning main --ros-args -p test_mode:=restack -p velocity_scale:=0.3 -p acceleration_scale:=0.3
+```
+
+| parameter | default | meaning |
+|---|---|---|
+| `restack_cups` | `0` (all) | move only the first N cups of the unstack order (start each run from a full pyramid) |
+| `nest_step` | `0.012` | how much taller the column gets per nested cup (measure it) |
+| `nest_release_offset` | `0.02` | cups 2+ are released this far above their fully nested height |
+| `restack_dx` / `restack_dy` | `-0.10` / `0.0` | column centre from Cup 1: along the row (negative = away from Cup 2) and in base y |
+
+The first cup of the column uses `place_release_offset`.
 
 ### What the stacking node does
 

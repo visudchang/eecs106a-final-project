@@ -57,17 +57,29 @@ GRIPPER_LENGTH = 0.14         # tool0 (flange) to fingertips (kept from Lab 5)
 CUP_HEIGHT = 0.068            # height of cup (68 mm)
 CUP_DIAMETER = 0.067          # widest diameter of the cup (67 mm opening, on the table)
 CUP_TOP_DIAMETER = 0.042      # narrow closed end of the cup (on top, carries the tag)
-CUP_GAP = 0.012               # spacing between Cup 1 and Cup 2 at their widest point
+CUP_GAP = 0.004               # spacing between Cup 1 and Cup 2 at their widest point
 GRASP_DEPTH = 0.01            # fingertips stop this far below the top of the cup when gripping
 TRANSIT_CLEARANCE = 0.06      # held cup's bottom clears the tallest cup by this much while carried
-PLACE_RELEASE_OFFSET = 0.005  # cup bottom this far above its support when the gripper opens
+PLACE_RELEASE_OFFSET = 0.003  # cup bottom this far above its support when the gripper opens
 STACK_RELEASE_OFFSET = 0.01   # same, for cups set on top of other cups (don't push down on them)
+# Restacking (test_mode:=restack, separate from building): with the pyramid standing, take it
+# apart from the top and nest every cup, still upside down, in one vertical column beside Cup 1.
+NEST_STEP = 0.008             # how much taller the nested column gets per added cup (measure this)
+NEST_RELEASE_OFFSET = 0.02    # held cup is released this far above its fully nested height
+RESTACK_DX = -0.10            # column centre from Cup 1, along the row (negative = away from Cup 2)
+RESTACK_DY = 0.0              # column centre from Cup 1, along base_link y
+# Order to take each pyramid apart (by its number of cups): a cup goes only once nothing
+# rests on it.
+UNSTACK_ORDER = {
+    6: (6, 5, 3, 4, 2, 1),
+    10: (10, 9, 6, 8, 5, 3, 7, 4, 2, 1),
+}
 CUP_OBSTACLE_MARGIN = 0.01    # extra radius on cup collision cylinders in the planning scene
 TAG_HEIGHT_TOLERANCE = 0.025  # warn if a tag's z disagrees with table_z + cup_height by more
 
 # Motion scaling (fraction of the robot's max joint velocity / acceleration)
-VELOCITY_SCALE = 0.2
-ACCELERATION_SCALE = 0.2
+VELOCITY_SCALE = 0.7
+ACCELERATION_SCALE = 0.7
 
 # Calibration / frame conventions — verify on your setup
 # Added to every ArUco cup position. Measured 2026-12-07 from the tuck pose: jogging the
@@ -81,8 +93,8 @@ RIGHT_SIGN_X = 1.0            # Cup 2 goes on the +X side of Cup 1 (-1.0 = -X si
 GRIPPER_YAW_DEG = 0.0         # rotate the gripper about vertical (fingers' closing direction)
 
 # Perception sampling
-OBSERVE_SETTLE_SEC = 1.0      # ignore detections for this long after the arm stops
-OBSERVE_WINDOW_SEC = 1.5      # then collect detections for at least this long
+OBSERVE_SETTLE_SEC = 0.5      # ignore detections for this long after the arm stops
+OBSERVE_WINDOW_SEC = 0.8      # then collect detections for at least this long
 OBSERVE_MIN_SAMPLES = 3       # and require at least this many per required target
 
 # Look closer: before picking a cup (and before placing Cup 1 on the tape) the arm moves the
@@ -95,7 +107,7 @@ LOOK_GIVE_UP_SEC = 6.0        # keep the start-pose estimate if the tag isn't se
 # more accurate than an off-centre tag reading. (Cups placed before the run always are.)
 REMEASURE_PLACED = False
 
-GRIPPER_SETTLE_SEC = 1.0      # wait after a gripper command for the fingers to finish moving
+GRIPPER_SETTLE_SEC = 0.5      # wait after a gripper command for the fingers to finish moving
 
 # Robotiq gripper, commanded over the same URCap socket ur7e_utils' /toggle_gripper uses.
 # /toggle_gripper can only go fully closed (POS 255), which crushes the cup, so by default
@@ -113,11 +125,13 @@ CARTESIAN_MIN_FRACTION = 0.99
 CARTESIAN_MAX_STEP = 0.005    # m between Cartesian waypoints
 MAX_JOINT_STEP_RAD = 0.35     # reject Cartesian paths with a joint jump larger than this per step
 
-# Structure (base-centre of each cup):
-#   layer 1:  1   2   4        ('beside', ref): ref + (cup_diameter + cup_gap) along right_sign_x
-#   layer 2:    3   5          ('on', a, b):    midpoint of a and b, one cup height up
-#   layer 3:      6
-CUP_IDS = (1, 2, 3, 4, 5, 6)
+# Structure (base-centre of each cup). The 6-cup pyramid is cups 1-6; the 10-cup (four-high)
+# pyramid adds 7-10 on the right_sign_x side:
+#   layer 1:  1   2   4   7      ('beside', ref): ref + (cup_diameter + cup_gap) along right_sign_x
+#   layer 2:    3   5   8        ('on', a, b):    midpoint of a and b, one cup height up
+#   layer 3:      6   9
+#   layer 4:        10
+CUP_IDS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
 LAYOUT = {
     1: ('tape',),
     2: ('beside', 1),
@@ -125,8 +139,20 @@ LAYOUT = {
     4: ('beside', 2),
     5: ('on', 2, 4),
     6: ('on', 3, 5),
+    7: ('beside', 4),
+    8: ('on', 4, 7),
+    9: ('on', 5, 8),
+    10: ('on', 6, 9),
 }
-LEVEL = {1: 0, 2: 0, 4: 0, 3: 1, 5: 1, 6: 2}  # how many cups high each cup's base sits
+# How many cups high each cup's base sits.
+LEVEL = {1: 0, 2: 0, 4: 0, 7: 0, 3: 1, 5: 1, 8: 1, 6: 2, 9: 2, 10: 3}
+# Position along the row, in cup spacings (cup_diameter + cup_gap) from Cup 1.
+ROW_POS = {
+    1: 0.0, 2: 1.0, 4: 2.0, 7: 3.0,
+    3: 0.5, 5: 1.5, 8: 2.5,
+    6: 1.0, 9: 2.0,
+    10: 1.5,
+}
 
 
 def _layout_refs(cup):
@@ -425,6 +451,14 @@ class PyramidTestRunner(Node):
         # dry_run: detect, compute every pick/place target and check MoveIt can reach it
         # (IK only). The arm and gripper never move.
         self.dry_run = bool(self.declare_parameter('dry_run', False).value)
+        # test_mode:=restack / restack10 only. restack_cups = how many cups to move (in
+        # UNSTACK_ORDER), so the restack can be tested one cup at a time; 0 = all of them.
+        self.restack_cups = int(self.declare_parameter('restack_cups', 0).value)
+        self.pyramid = CUP_IDS[:6]  # cups of the pyramid being restacked
+        self.nest_step = dparam('nest_step', NEST_STEP)
+        self.nest_release_offset = dparam('nest_release_offset', NEST_RELEASE_OFFSET)
+        self.restack_dx = dparam('restack_dx', RESTACK_DX)
+        self.restack_dy = dparam('restack_dy', RESTACK_DY)
         self.velocity_scale = max(0.05, min(1.0, self.velocity_scale))
         self.acceleration_scale = max(0.05, min(1.0, self.acceleration_scale))
 
@@ -460,6 +494,8 @@ class PyramidTestRunner(Node):
         self.tape_xy = None
         self.cup_xy = {}
         self.placed = {}  # cup_id -> (x, y, bottom_z)
+        self.nest = []  # cups in the restacked (nested) column, bottom first
+        self.nest_xy = None
 
         self._obs = None  # active observation state
         self._scene_ids = set()  # collision objects this node has added to MoveIt
@@ -475,7 +511,7 @@ class PyramidTestRunner(Node):
     # ------------------------------------------------------------------ setup
 
     def _build_job_queue(self):
-        # test1 = Cup 1, test2 = Cups 1-2, all = 1-3.
+        # testN = cups 1..N, all = the 6-cup pyramid, all10 = the 10-cup (four-high) one.
         # cup2 / cup3 = only that cup, with the earlier cups already placed by hand or a
         # previous run (they are located by their tags).
         modes = {
@@ -485,18 +521,35 @@ class PyramidTestRunner(Node):
             'test4': [1, 2, 3, 4],
             'test5': [1, 2, 3, 4, 5],
             'all': [1, 2, 3, 4, 5, 6],
+            # Four-high, 10-cup pyramid (continues from the 6-cup one).
+            'test6': [1, 2, 3, 4, 5, 6],
+            'test7': [1, 2, 3, 4, 5, 6, 7],
+            'test8': [1, 2, 3, 4, 5, 6, 7, 8],
+            'test9': [1, 2, 3, 4, 5, 6, 7, 8, 9],
+            'all10': list(CUP_IDS),
             # Only one cup; the cups it sits on/beside must already be in place (seen by tag).
             'cup2': [2],
             'cup3': [3],
             'cup4': [4],
             'cup5': [5],
             'cup6': [6],
+            'cup7': [7],
+            'cup8': [8],
+            'cup9': [9],
+            'cup10': [10],
+            # Separate feature: the full pyramid is already standing; nest it in one column.
+            'restack': [],    # 6-cup pyramid
+            'restack10': [],  # 10-cup pyramid
         }
         if self.test_mode not in modes:
             # Never guess: an unknown mode used to fall back to stacking all three cups.
             raise ValueError(
                 f'Unknown test_mode "{self.test_mode}". Use one of: {", ".join(modes)}'
             )
+        if self.test_mode == 'restack':
+            return self._build_restack_queue(6)
+        if self.test_mode == 'restack10':
+            return self._build_restack_queue(10)
         cups = modes[self.test_mode]
         # cupN modes: every cup before N in the build order is assumed to be standing already.
         external = [c for c in CUP_IDS if c < cups[0]]
@@ -541,6 +594,34 @@ class PyramidTestRunner(Node):
             self.get_logger().warn('DRY RUN: the arm and gripper will NOT move.')
         self.get_logger().info(
             f'test_mode="{self.test_mode}": stacking cups {cups} '
+            f'(vel_scale={self.velocity_scale:.2f}, acc_scale={self.acceleration_scale:.2f}).'
+        )
+        return queue
+
+    def _build_restack_queue(self, size):
+        """test_mode:=restack(10): take a standing pyramid apart and nest it in a column."""
+        self.pyramid = CUP_IDS[:size]
+        full = UNSTACK_ORDER[size]
+        n = len(full) if self.restack_cups <= 0 else min(self.restack_cups, len(full))
+        order = list(full[:n])
+        # Only the top cup's tag is surely visible; hidden cups are found from the layout.
+        # Other cups seen (e.g. spares on the table) become obstacles.
+        top = full[0]
+        observe = ('observe', [top], [c for c in CUP_IDS if c != top], list(self.pyramid))
+        if self.dry_run:
+            self.get_logger().warn('DRY RUN: the arm and gripper will NOT move.')
+            queue = [('scene_clear',), observe, ('restack_init',)]
+            queue += [('unstack', cup) for cup in order]
+        else:
+            queue = [('scene_clear',), ('gripper', 'open'), ('move_start',), observe,
+                     ('restack_init',)]
+            for cup in order:
+                # Re-measure each cup from straight above once nothing sits on it any more.
+                queue += [('look_closer', cup, True), ('unstack', cup)]
+            queue.append(('move_start',))
+        self.get_logger().info(
+            f'test_mode="{self.test_mode}": nesting cups {order} from the standing '
+            f'{size}-cup pyramid '
             f'(vel_scale={self.velocity_scale:.2f}, acc_scale={self.acceleration_scale:.2f}).'
         )
         return queue
@@ -604,6 +685,8 @@ class PyramidTestRunner(Node):
             elif p.name in (
                 'place_release_offset',
                 'stack_release_offset',
+                'nest_step',
+                'nest_release_offset',
                 'cup_height',
                 'cup_diameter',
                 'cup_gap',
@@ -659,6 +742,9 @@ class PyramidTestRunner(Node):
             'look_closer': self._job_look_closer,
             'scene_add_cup': self._job_scene_add_cup,
             'record_placed': self._job_record_placed,
+            'restack_init': self._job_restack_init,
+            'unstack': self._job_unstack,
+            'record_nested': self._job_record_nested,
         }
         self._busy = True
         handlers[kind](*args)
@@ -942,6 +1028,20 @@ class PyramidTestRunner(Node):
 
     # ---------------------------------------------------------- pick & place
 
+    def _grip_clearance_ok(self):
+        cup_w, _, _ = self._grip_target()
+        clearance = (self.gripper_max_width - cup_w) / 2.0
+        if clearance < GRIPPER_MIN_CLEARANCE:
+            self._abort(
+                f'The cup is {cup_w * 1000:.1f} mm wide at the grip height but the gripper opens '
+                f'only {self.gripper_max_width * 1000:.0f} mm. Use a smaller grasp_depth.'
+            )
+            return False
+        self.get_logger().info(
+            f'Open fingers clear the cup by {clearance * 1000:.1f} mm per side at the grip height.'
+        )
+        return True
+
     def _compute_place_target(self, cup_id: int):
         """Return (x, y, support_z): where the placed cup's base centre goes."""
         rule = LAYOUT[cup_id]
@@ -998,6 +1098,8 @@ class PyramidTestRunner(Node):
         """Height of the highest cup top standing anywhere (unpicked cups: table + H)."""
         tops = [self.table_z + self.cup_height]
         tops += [bottom + self.cup_height for (_, _, bottom) in self.placed.values()]
+        if self.nest:
+            tops.append(self._nest_bottom(len(self.nest) - 1) + self.cup_height)
         return max(tops)
 
     def _job_pick_place(self, cup_id: int):
@@ -1014,17 +1116,8 @@ class PyramidTestRunner(Node):
             return
 
         cx, cy = self.cup_xy[cup_id]
-        cup_w, _, _ = self._grip_target()
-        clearance = (self.gripper_max_width - cup_w) / 2.0
-        if clearance < GRIPPER_MIN_CLEARANCE:
-            self._abort(
-                f'The cup is {cup_w * 1000:.1f} mm wide at the grip height but the gripper opens '
-                f'only {self.gripper_max_width * 1000:.0f} mm. Use a smaller grasp_depth.'
-            )
+        if not self._grip_clearance_ok():
             return
-        self.get_logger().info(
-            f'Open fingers clear the cup by {clearance * 1000:.1f} mm per side at the grip height.'
-        )
         # Fingertips above the cup's bottom: grasp_depth below its top (never below 5 mm).
         grasp_h = max(self.cup_height - self.grasp_depth, 0.005)
         grasp_tip = self.table_z + grasp_h
@@ -1104,6 +1197,139 @@ class PyramidTestRunner(Node):
             ('scene_add_cup', f'placed_cup_{cup_id}', px, py, support_z),
         ]
         self.job_queue = steps + self.job_queue
+        self._job_done()
+
+    # -------------------------------------------------------------- restack
+
+    def _nest_bottom(self, index):
+        """Bottom height of the index-th cup (0 = on the table) in the nested column."""
+        return self.table_z + index * self.nest_step
+
+    def _job_restack_init(self):
+        """Fill in hidden pyramid cups from the row geometry and choose the column location."""
+        known = [c for c in self.pyramid if c in self.placed]
+        if not known:
+            self._abort('Restack: no pyramid cup has been located.')
+            return
+        step = self.right_sign_x * (self.cup_diameter + self.cup_gap)
+        # Cup 1's base centre, from every cup that was seen (the row runs along base_link x).
+        ox = statistics.median(self.placed[c][0] - ROW_POS[c] * step for c in known)
+        oy = statistics.median(self.placed[c][1] for c in known)
+        obstacles = []
+        for c in self.pyramid:
+            if c not in self.placed:
+                self.placed[c] = (
+                    ox + ROW_POS[c] * step, oy, self.table_z + LEVEL[c] * self.cup_height
+                )
+                self.get_logger().info(
+                    f'Restack: Cup {c} tag hidden; assuming it at '
+                    f'({self.placed[c][0]:.3f}, {self.placed[c][1]:.3f}) from the pyramid layout.'
+                )
+                obstacles.append(self._cup_object(f'placed_cup_{c}', *self.placed[c]))
+            self.cup_xy[c] = self.placed[c][:2]  # look_closer starts from here
+
+        cup1 = self.placed[1]
+        self.nest_xy = (
+            cup1[0] + self.restack_dx * self.right_sign_x, cup1[1] + self.restack_dy
+        )
+        nx, ny = self.nest_xy
+        others = [(c, x, y) for c, (x, y, _) in self.placed.items()]
+        others += [(c, x, y) for c, (x, y) in self.cup_xy.items() if c not in self.pyramid]
+        for c, x, y in others:
+            if math.hypot(x - nx, y - ny) < self.cup_diameter + 2.0 * CUP_OBSTACLE_MARGIN:
+                self._abort(
+                    f'Restack spot ({nx:.3f}, {ny:.3f}) is too close to Cup {c} at '
+                    f'({x:.3f}, {y:.3f}). Increase restack_dx / restack_dy.'
+                )
+                return
+        self.get_logger().info(
+            f'Restack: column at ({nx:.3f}, {ny:.3f}), '
+            f'{math.hypot(nx, ny):.3f} m from the robot base.'
+        )
+        if obstacles:
+            self._apply_scene(
+                obstacles, 'Added hidden pyramid cups to the planning scene', self._job_done
+            )
+        else:
+            self._job_done()
+
+    def _job_unstack(self, cup_id):
+        if cup_id not in self.placed:
+            self._abort(f'Restack: Cup {cup_id} is not on the pyramid.')
+            return
+        above = [
+            t for t, rule in LAYOUT.items()
+            if rule[0] == 'on' and cup_id in rule[1:] and t in self.placed
+        ]
+        if above:
+            self._abort(f'Restack: Cup(s) {above} still sit on Cup {cup_id}.')
+            return
+        if not self._grip_clearance_ok():
+            return
+
+        cx, cy, bottom = self.placed[cup_id]
+        nx, ny = self.nest_xy
+        index = len(self.nest)
+        nest_bottom = self._nest_bottom(index)
+        grasp_h = max(self.cup_height - self.grasp_depth, 0.005)
+        grasp_tip = bottom + grasp_h
+        if index == 0:
+            release_bottom = nest_bottom + self.place_release_offset
+        else:
+            # Lowered over the column to just above its nested height, then let go:
+            # the taper centres it as it drops the last nest_release_offset.
+            release_bottom = nest_bottom + self.nest_release_offset
+        release_tip = release_bottom + grasp_h
+        # The held cup clears the pyramid (this cup included) and the column.
+        transit_tip = self._tallest_top() + grasp_h + self.transit_clearance
+
+        self.get_logger().info(
+            f'Restack Cup {cup_id} (#{index + 1} in the column): pick at ({cx:.3f}, {cy:.3f}) '
+            f'from z={bottom:.3f}, nest at ({nx:.3f}, {ny:.3f}) with bottom z={nest_bottom:.3f}. '
+            f'Fingertip heights: grasp {grasp_tip:.3f}, release {release_tip:.3f}, '
+            f'transit {transit_tip:.3f}'
+        )
+
+        if self.dry_run:
+            # Later cups are checked as if this one landed in the column.
+            del self.placed[cup_id]
+            self.nest.append(cup_id)
+            self._dry_run_check(
+                cup_id,
+                [
+                    ('above cup', cx, cy, transit_tip),
+                    ('grasp', cx, cy, grasp_tip),
+                    ('above column', nx, ny, transit_tip),
+                    ('column release', nx, ny, release_tip),
+                ],
+            )
+            return
+
+        steps = [
+            ('scene_remove', f'placed_cup_{cup_id}'),
+            ('move_linear', cx, cy, transit_tip, f'Restack Cup {cup_id}: move above cup', True),
+            ('move_linear', cx, cy, grasp_tip, f'Restack Cup {cup_id}: descend to grasp', False),
+            ('gripper', 'close'),
+            ('move_linear', cx, cy, transit_tip, f'Restack Cup {cup_id}: lift', False),
+            ('move_linear', nx, ny, transit_tip, f'Restack Cup {cup_id}: carry',
+             self.allow_joint_fallback_with_cup),
+            ('move_linear', nx, ny, release_tip, f'Restack Cup {cup_id}: lower onto column',
+             False),
+            ('gripper', 'open'),
+            ('record_nested', cup_id, nx, ny, nest_bottom),
+            ('move_linear', nx, ny, transit_tip, f'Restack Cup {cup_id}: retreat up', False),
+            ('scene_add_cup', f'nest_cup_{cup_id}', nx, ny, nest_bottom),
+        ]
+        self.job_queue = steps + self.job_queue
+        self._job_done()
+
+    def _job_record_nested(self, cup_id, x, y, bottom_z):
+        self.placed.pop(cup_id, None)
+        self.nest.append(cup_id)
+        self.get_logger().info(
+            f'Cup {cup_id} nested at ({x:.3f}, {y:.3f}), bottom z={bottom_z:.3f} '
+            f'({len(self.nest)} cups in the column).'
+        )
         self._job_done()
 
     def _dry_run_check(self, cup_id, targets, results=None):
@@ -1371,7 +1597,7 @@ class PyramidTestRunner(Node):
         scene = PlanningScene(is_diff=True)
         scene.world.collision_objects = [
             self._cup_object(f'{prefix}cup_{k}', 0, 0, 0, CollisionObject.REMOVE)
-            for prefix in ('', 'placed_')
+            for prefix in ('', 'placed_', 'nest_')
             for k in CUP_IDS
         ]
 
@@ -1404,15 +1630,22 @@ class PyramidTestRunner(Node):
 def main(args=None):
     rclpy.init(args=args)
     node = PyramidTestRunner()
+    failed = False
     try:
         rclpy.spin(node)
-    except (KeyboardInterrupt, ExternalShutdownException):
+    except KeyboardInterrupt:
+        failed = True
+    except ExternalShutdownException:
         pass
     finally:
+        # Non-zero exit after an abort or Ctrl+C, so a chained command
+        # (e.g. build && restack) does not continue.
+        failed = failed or node._aborted
         node.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()
+    return 1 if failed else 0
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(main())

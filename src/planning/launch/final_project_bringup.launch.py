@@ -86,8 +86,8 @@ def generate_launch_description():
                 'marker_length': ParameterValue(
                     LaunchConfiguration('marker_length'), value_type=float
                 ),
-                # One tag per cup: IDs 1-6 (DICT_5X5_50, same printed size).
-                'tag_ids': [1, 2, 3, 4, 5, 6],
+                # One tag per cup: IDs 1-10 (DICT_5X5_50, same printed size).
+                'tag_ids': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
             }
         ],
     )
@@ -138,7 +138,7 @@ def generate_launch_description():
             DeclareLaunchArgument(
                 'test_mode',
                 default_value='all',
-                description='test1 = Cup 1 only, test2 = Cups 1-2, all = full pyramid.',
+                description='testN = cups 1..N, all = 6-cup pyramid, all10 = 10-cup pyramid, restack(10) = nest a standing pyramid.',
             ),
             DeclareLaunchArgument(
                 'marker_length',
