@@ -47,6 +47,7 @@ from rclpy.parameter import Parameter
 from sensor_msgs.msg import JointState
 from shape_msgs.msg import SolidPrimitive
 from std_srvs.srv import Trigger
+from tf2_ros import Buffer, TransformException, TransformListener
 from trajectory_msgs.msg import JointTrajectory
 
 
@@ -56,10 +57,11 @@ GRIPPER_LENGTH = 0.14         # tool0 (flange) to fingertips (kept from Lab 5)
 CUP_HEIGHT = 0.068            # height of cup (68 mm)
 CUP_DIAMETER = 0.067          # widest diameter of the cup (67 mm opening, on the table)
 CUP_TOP_DIAMETER = 0.042      # narrow closed end of the cup (on top, carries the tag)
-CUP_GAP = 0.015               # spacing between Cup 1 and Cup 2 at their widest point
+CUP_GAP = 0.012               # spacing between Cup 1 and Cup 2 at their widest point
 GRASP_DEPTH = 0.01            # fingertips stop this far below the top of the cup when gripping
 TRANSIT_CLEARANCE = 0.06      # held cup's bottom clears the tallest cup by this much while carried
 PLACE_RELEASE_OFFSET = 0.005  # cup bottom this far above its support when the gripper opens
+STACK_RELEASE_OFFSET = 0.01   # same, for cups set on top of other cups (don't push down on them)
 CUP_OBSTACLE_MARGIN = 0.01    # extra radius on cup collision cylinders in the planning scene
 TAG_HEIGHT_TOLERANCE = 0.025  # warn if a tag's z disagrees with table_z + cup_height by more
 
@@ -70,18 +72,28 @@ ACCELERATION_SCALE = 0.2
 # Calibration / frame conventions — verify on your setup
 # Added to every ArUco cup position. Measured 2026-12-07 from the tuck pose: jogging the
 # fingertips over Cup 1 gave tool0 (0.187, 0.665) vs. detected (0.199, 0.662).
-OFFSET_X = -0.012
+OFFSET_X = -0.006
 OFFSET_Y = 0.002   # +0.003 measured, then moved 1 mm in -y after the first test
 # Added to the tape position (depth camera, so calibrated separately from the tags).
 TAPE_OFFSET_X = 0.0
 TAPE_OFFSET_Y = 0.0
-RIGHT_SIGN_X = -1.0           # -1.0 = -X is to the right; set to +1.0 if +X is right
+RIGHT_SIGN_X = 1.0            # Cup 2 goes on the +X side of Cup 1 (-1.0 = -X side)
 GRIPPER_YAW_DEG = 0.0         # rotate the gripper about vertical (fingers' closing direction)
 
 # Perception sampling
 OBSERVE_SETTLE_SEC = 1.0      # ignore detections for this long after the arm stops
 OBSERVE_WINDOW_SEC = 1.5      # then collect detections for at least this long
 OBSERVE_MIN_SAMPLES = 3       # and require at least this many per required target
+
+# Look closer: before picking a cup (and before placing Cup 1 on the tape) the arm moves the
+# wrist camera straight above it, at the camera height of the start pose, and measures again.
+# Every tag is then seen near the image centre, where OFFSET_X/OFFSET_Y were calibrated.
+LOOK_CLOSER = True
+CAMERA_FRAME = 'camera_color_optical_frame'
+LOOK_GIVE_UP_SEC = 6.0        # keep the start-pose estimate if the tag isn't seen from above
+# Cups placed during this run are not re-measured by camera: where the arm released them is
+# more accurate than an off-centre tag reading. (Cups placed before the run always are.)
+REMEASURE_PLACED = False
 
 GRIPPER_SETTLE_SEC = 1.0      # wait after a gripper command for the fingers to finish moving
 
@@ -100,6 +112,27 @@ GRIPPER_CLOSE_POS = 50        # tested by hand 2026-12-07: grips the cup without
 CARTESIAN_MIN_FRACTION = 0.99
 CARTESIAN_MAX_STEP = 0.005    # m between Cartesian waypoints
 MAX_JOINT_STEP_RAD = 0.35     # reject Cartesian paths with a joint jump larger than this per step
+
+# Structure (base-centre of each cup):
+#   layer 1:  1   2   4        ('beside', ref): ref + (cup_diameter + cup_gap) along right_sign_x
+#   layer 2:    3   5          ('on', a, b):    midpoint of a and b, one cup height up
+#   layer 3:      6
+CUP_IDS = (1, 2, 3, 4, 5, 6)
+LAYOUT = {
+    1: ('tape',),
+    2: ('beside', 1),
+    3: ('on', 1, 2),
+    4: ('beside', 2),
+    5: ('on', 2, 4),
+    6: ('on', 3, 5),
+}
+LEVEL = {1: 0, 2: 0, 4: 0, 3: 1, 5: 1, 6: 2}  # how many cups high each cup's base sits
+
+
+def _layout_refs(cup):
+    """Cups that must already be placed before this cup can be placed."""
+    return [r for r in LAYOUT[cup][1:]]
+
 
 UR_ARM_JOINTS = (
     'shoulder_pan_joint',
@@ -343,6 +376,7 @@ class PyramidTestRunner(Node):
         self.grasp_depth = dparam('grasp_depth', GRASP_DEPTH)
         self.transit_clearance = dparam('transit_clearance', TRANSIT_CLEARANCE)
         self.place_release_offset = dparam('place_release_offset', PLACE_RELEASE_OFFSET)
+        self.stack_release_offset = dparam('stack_release_offset', STACK_RELEASE_OFFSET)
         self.velocity_scale = dparam('velocity_scale', VELOCITY_SCALE)
         self.acceleration_scale = dparam('acceleration_scale', ACCELERATION_SCALE)
         self.offset_x = dparam('offset_x', OFFSET_X)
@@ -357,6 +391,12 @@ class PyramidTestRunner(Node):
             self.declare_parameter('observe_min_samples', OBSERVE_MIN_SAMPLES).value
         )
         self.gripper_settle_sec = dparam('gripper_settle_sec', GRIPPER_SETTLE_SEC)
+        self.look_closer = bool(self.declare_parameter('look_closer', LOOK_CLOSER).value)
+        # <= 0: look from the camera height the start pose had.
+        self.look_camera_z = dparam('look_camera_z', 0.0)
+        self.remeasure_placed = bool(
+            self.declare_parameter('remeasure_placed', REMEASURE_PLACED).value
+        )
         # 'position' = partial close over the gripper socket, 'toggle' = /toggle_gripper.
         self.gripper_mode = str(self.declare_parameter('gripper_mode', 'position').value).lower()
         self.robot_ip = str(
@@ -391,9 +431,11 @@ class PyramidTestRunner(Node):
         self.add_on_set_parameters_callback(self._on_parameter_change)
 
         self.create_subscription(PointStamped, '/tape_pose', lambda m: self._on_detection('tape', m), 10)
-        self.create_subscription(PointStamped, '/cup_1_pose', lambda m: self._on_detection(1, m), 10)
-        self.create_subscription(PointStamped, '/cup_2_pose', lambda m: self._on_detection(2, m), 10)
-        self.create_subscription(PointStamped, '/cup_3_pose', lambda m: self._on_detection(3, m), 10)
+        for cup in CUP_IDS:
+            self.create_subscription(
+                PointStamped, f'/cup_{cup}_pose',
+                lambda m, cup=cup: self._on_detection(cup, m), 10,
+            )
         self.create_subscription(JointState, '/joint_states', self._on_joint_state, 1)
 
         self.exec_ac = ActionClient(
@@ -407,6 +449,9 @@ class PyramidTestRunner(Node):
         self.moveit = MoveItClient(self, self.velocity_scale, self.acceleration_scale)
 
         self.joint_state = None
+        self.tf_buffer = Buffer()
+        self.tf_listener = TransformListener(self.tf_buffer, self)
+        self.start_camera_z = None  # camera height at the start pose (first observation)
         self.start_joints = None
         self.gripper_open = True if self.gripper_starts_open else None
 
@@ -417,6 +462,7 @@ class PyramidTestRunner(Node):
         self.placed = {}  # cup_id -> (x, y, bottom_z)
 
         self._obs = None  # active observation state
+        self._scene_ids = set()  # collision objects this node has added to MoveIt
         self._obs_timer = None
 
         self.job_queue = self._build_job_queue()
@@ -429,20 +475,69 @@ class PyramidTestRunner(Node):
     # ------------------------------------------------------------------ setup
 
     def _build_job_queue(self):
-        cups = {'test1': [1], 'test2': [1, 2]}.get(self.test_mode, [1, 2, 3])
-        queue = [('gripper', 'open')]
+        # test1 = Cup 1, test2 = Cups 1-2, all = 1-3.
+        # cup2 / cup3 = only that cup, with the earlier cups already placed by hand or a
+        # previous run (they are located by their tags).
+        modes = {
+            'test1': [1],
+            'test2': [1, 2],
+            'test3': [1, 2, 3],
+            'test4': [1, 2, 3, 4],
+            'test5': [1, 2, 3, 4, 5],
+            'all': [1, 2, 3, 4, 5, 6],
+            # Only one cup; the cups it sits on/beside must already be in place (seen by tag).
+            'cup2': [2],
+            'cup3': [3],
+            'cup4': [4],
+            'cup5': [5],
+            'cup6': [6],
+        }
+        if self.test_mode not in modes:
+            # Never guess: an unknown mode used to fall back to stacking all three cups.
+            raise ValueError(
+                f'Unknown test_mode "{self.test_mode}". Use one of: {", ".join(modes)}'
+            )
+        cups = modes[self.test_mode]
+        # cupN modes: every cup before N in the build order is assumed to be standing already.
+        external = [c for c in CUP_IDS if c < cups[0]]
+        # A standing cup with another standing cup on top has its tag hidden; its position is
+        # then worked out from the cup on top (see _infer_hidden_refs).
+        covered = {r for t in external for r in _layout_refs(t) if LAYOUT[t][0] == 'on'}
+        queue = [('scene_clear',), ('gripper', 'open')]
         for i, cup in enumerate(cups):
-            # Cups that are still on the table become obstacles in the planning scene.
-            later_cups = [c for c in (1, 2, 3) if c > cup]
-            queue.append(('move_start',))
-            required = ['tape', cup] if i == 0 else [cup]
-            queue.append(('observe', required, later_cups))
-            queue.append(('pick_place', cup))
+            built = cups[:i]
+            refs = _layout_refs(cup)
+            # Cups standing before the run are measured by tag. Cups placed earlier in this run
+            # keep the position the arm released them at (unless remeasure_placed).
+            required = [cup] + [r for r in refs if r not in built and r not in covered]
+            required += ['tape'] if cup == 1 else []
+            placed_refs = list(external) + (list(built) if self.remeasure_placed else [])
+            optional = [c for c in CUP_IDS if c != cup and c not in required]
+            optional += [] if cup == 1 else ['tape']
+            queue += [
+                ('move_start',),
+                ('observe', required, optional, placed_refs),
+            ]
+            # Look closer from straight above at what this pick and place depend on.
+            if cup == 1:
+                queue.append(('look_closer', 'tape', False))
+            if i == 0:
+                queue += [
+                    ('look_closer', r, True) for r in external if r not in covered
+                ]
+            queue += [
+                ('look_closer', cup, False),
+                ('pick_place', cup),
+            ]
         queue.append(('move_start',))
         if self.dry_run:
-            # Nothing will move, so only the first cup's targets can be checked.
-            queue = [('observe', ['tape', cups[0]], [c for c in (1, 2, 3) if c > cups[0]]),
-                     ('pick_place', cups[0])]
+            # Nothing moves: measure everything once, then check every cup's poses in order,
+            # assuming each cup lands exactly where it is sent.
+            required = list(cups) + [c for c in external if c not in covered]
+            required += ['tape'] if 1 in cups else []
+            optional = [c for c in CUP_IDS if c not in required] + ['tape']
+            queue = [('scene_clear',), ('observe', required, optional, external)]
+            queue += [('pick_place', cup) for cup in cups]
             self.get_logger().warn('DRY RUN: the arm and gripper will NOT move.')
         self.get_logger().info(
             f'test_mode="{self.test_mode}": stacking cups {cups} '
@@ -508,6 +603,7 @@ class PyramidTestRunner(Node):
                 self.moveit.acc_scale = self.acceleration_scale
             elif p.name in (
                 'place_release_offset',
+                'stack_release_offset',
                 'cup_height',
                 'cup_diameter',
                 'cup_gap',
@@ -559,6 +655,8 @@ class PyramidTestRunner(Node):
             'pick_place': self._job_pick_place,
             'move_linear': self._job_move_linear,
             'scene_remove': self._job_scene_remove,
+            'scene_clear': self._job_scene_clear,
+            'look_closer': self._job_look_closer,
             'scene_add_cup': self._job_scene_add_cup,
             'record_placed': self._job_record_placed,
         }
@@ -688,11 +786,21 @@ class PyramidTestRunner(Node):
 
     # ------------------------------------------------------------- perception
 
-    def _job_observe(self, required, optional):
+    def _job_observe(self, required, optional, placed_refs=(), give_up_sec=None):
         keys = list(dict.fromkeys(list(required) + list(optional)))
         now = self.get_clock().now()
+        if self.start_camera_z is None:
+            cam = self._lookup(CAMERA_FRAME, 'base_link')
+            if cam is not None:
+                self.start_camera_z = cam.transform.translation.z
+                self.get_logger().info(f'Start-pose camera height: z = {self.start_camera_z:.3f}')
         self._obs = {
             'required': list(required),
+            'give_up_at': (
+                None if give_up_sec is None
+                else now + Duration(seconds=self.observe_settle_sec + give_up_sec)
+            ),
+            'placed_refs': list(placed_refs),
             'samples': {k: [] for k in keys},
             'collect_after': now + Duration(seconds=self.observe_settle_sec),
             'ready_at': now + Duration(seconds=self.observe_settle_sec + self.observe_window_sec),
@@ -711,10 +819,16 @@ class PyramidTestRunner(Node):
         missing = [
             k for k in obs['required'] if len(obs['samples'][k]) < self.observe_min_samples
         ]
-        if missing:
+        if missing and obs['give_up_at'] is not None and (
+            self.get_clock().now() > obs['give_up_at']
+        ):
             self.get_logger().warn(
-                f'Still waiting to see {", ".join(self._label(k) for k in missing)} '
-                f'from the start pose...',
+                f'Could not see {", ".join(self._label(k) for k in missing)} from above; '
+                'keeping the start-pose measurement.'
+            )
+        elif missing:
+            self.get_logger().warn(
+                f'Still waiting to see {", ".join(self._label(k) for k in missing)}...',
                 throttle_duration_sec=5.0,
             )
             return
@@ -737,8 +851,27 @@ class PyramidTestRunner(Node):
                         'using the median.'
                     )
 
-        if 'tape' in medians:
+        if 'tape' in medians and 1 not in self.placed and 1 not in obs['placed_refs']:
+            # The tape gives the table height; Cup 1's target only matters for Cup 1.
+            # Once Cup 1 stands on the tape (placed this run, or already there in cupN modes)
+            # the tape is covered and ignored; the table height then comes from the cup tags.
             tx, ty, tz = medians['tape']
+            # Sanity check: cups waiting on the table have their tag one cup height above the
+            # tape. If not, the "tape" is something else (e.g. the real tape is covered).
+            table_tags = [
+                medians[k][2] for k in CUP_IDS
+                if k in medians and k not in obs['placed_refs'] and k not in self.placed
+            ]
+            if table_tags:
+                tag_table_z = statistics.median(table_tags) - self.cup_height
+                if abs(tz - tag_table_z) > TAG_HEIGHT_TOLERANCE:
+                    self._abort(
+                        f'The blue tape was detected at z={tz:.3f}, but the cup tags put the '
+                        f'table at z={tag_table_z:.3f}. The tape is probably covered (is a cup '
+                        'still sitting on it?) or something else blue is being detected. '
+                        'Clear the tape and check /tape_points in RViz.'
+                    )
+                    return
             self.table_z = tz
             self.tape_xy = (tx + self.tape_offset_x, ty + self.tape_offset_y)
             self.get_logger().info(
@@ -746,27 +879,60 @@ class PyramidTestRunner(Node):
                 f'({self.tape_xy[0]:.3f}, {self.tape_xy[1]:.3f}), table z = {tz:.3f}'
             )
         if self.table_z is None:
-            self._abort('No table height yet (the tape was never measured).')
-            return
+            # Tape hidden under Cup 1 (cupN modes): each tag is on top of its cup, which stands
+            # LEVEL cups above the table (unplaced cups are on the table).
+            tag_zs = [
+                medians[k][2] - (self._level(k, obs['placed_refs']) + 1) * self.cup_height
+                for k in CUP_IDS if k in medians
+            ]
+            if not tag_zs:
+                self._abort('No table height: neither the tape nor any cup tag was seen.')
+                return
+            self.table_z = statistics.median(tag_zs)
+            self.get_logger().warn(
+                f'Tape not visible; table z = tag height - cup height = {self.table_z:.3f}'
+            )
 
         obstacles = []
-        for key in (1, 2, 3):
+        for key in CUP_IDS:
             if key not in medians:
                 continue
             x, y, z = medians[key]
             self.cup_xy[key] = (x + self.offset_x, y + self.offset_y)
-            expected_z = self.table_z + self.cup_height
+            level = self._level(key, obs['placed_refs'])
+            expected_z = self.table_z + (level + 1) * self.cup_height
             self.get_logger().info(
                 f'Cup {key}: tag raw ({x:.3f}, {y:.3f}, {z:.3f}) -> cup centre '
                 f'({self.cup_xy[key][0]:.3f}, {self.cup_xy[key][1]:.3f})'
             )
             if abs(z - expected_z) > TAG_HEIGHT_TOLERANCE:
                 self.get_logger().warn(
-                    f'Cup {key} tag z={z:.3f} but table_z + cup_height = {expected_z:.3f}. '
+                    f'Cup {key} tag z={z:.3f} but expected {expected_z:.3f} '
+                    f'({level + 1} cup heights above the table). '
                     'Check marker_length in aruco_detector and the cup_height parameter. '
                     'Heights are taken from the tape, so this does not affect the grasp.'
                 )
-            if key not in self.placed:
+            if key in obs['placed_refs']:
+                # A cup already on the pyramid: use where it really is, not where it was sent.
+                measured = (
+                    self.cup_xy[key][0],
+                    self.cup_xy[key][1],
+                    self.table_z + level * self.cup_height,
+                )
+                if key in self.placed:
+                    dx = measured[0] - self.placed[key][0]
+                    dy = measured[1] - self.placed[key][1]
+                    self.get_logger().info(
+                        f'Cup {key} sits {dx * 1000:+.0f} mm x, {dy * 1000:+.0f} mm y from '
+                        'where it was released; using the measured position.'
+                    )
+                self.placed[key] = measured
+                if f'cup_{key}' in self._scene_ids:
+                    obstacles.append(
+                        self._cup_object(f'cup_{key}', 0, 0, 0, CollisionObject.REMOVE)
+                    )
+                obstacles.append(self._cup_object(f'placed_cup_{key}', *measured))
+            elif key not in self.placed:
                 obstacles.append(self._cup_object(f'cup_{key}', *self.cup_xy[key], self.table_z))
 
         if obstacles:
@@ -778,27 +944,73 @@ class PyramidTestRunner(Node):
 
     def _compute_place_target(self, cup_id: int):
         """Return (x, y, support_z): where the placed cup's base centre goes."""
-        tape_x, tape_y = self.tape_xy
-        table_z = self.table_z
-        step_x = self.right_sign_x * (self.cup_diameter + self.cup_gap)
+        rule = LAYOUT[cup_id]
+        if rule[0] == 'tape':
+            return self.tape_xy[0], self.tape_xy[1], self.table_z
+        # Every other cup ignores the tape and is placed relative to cups already placed.
+        if rule[0] == 'beside':
+            ref = self.placed[rule[1]]
+            step_x = self.right_sign_x * (self.cup_diameter + self.cup_gap)
+            return ref[0] + step_x, ref[1], ref[2]
+        # 'on': midpoint of where the two supporting cups really are, one cup height up.
+        a, b = self.placed[rule[1]], self.placed[rule[2]]
+        return (
+            0.5 * (a[0] + b[0]),
+            0.5 * (a[1] + b[1]),
+            max(a[2], b[2]) + self.cup_height,
+        )
 
-        if cup_id == 1:
-            return tape_x, tape_y, table_z
-        c1 = self.placed.get(1, (tape_x, tape_y, table_z))
-        if cup_id == 2:
-            return c1[0] + step_x, c1[1], table_z
-        if cup_id == 3:
-            c2 = self.placed.get(2, (c1[0] + step_x, c1[1], table_z))
-            return (
-                0.5 * (c1[0] + c2[0]),
-                0.5 * (c1[1] + c2[1]),
-                max(c1[2], c2[2]) + self.cup_height,
-            )
-        raise ValueError(f'Invalid cup_id: {cup_id}')
+    def _infer_hidden_refs(self, cup_id):
+        """Locate a placed cup whose tag is hidden by the cup sitting on it.
+
+        A cup T 'on' (A, B) sits at the midpoint of A and B, so A = 2 T - B. If B is hidden
+        too, A and B are taken as half a cup spacing either side of T along the row
+        (B is always on the right_sign_x side of A in LAYOUT).
+        """
+        half = 0.5 * self.right_sign_x * (self.cup_diameter + self.cup_gap)
+        for ref in _layout_refs(cup_id):
+            if ref in self.placed:
+                continue
+            for top, rule in LAYOUT.items():
+                if rule[0] != 'on' or ref not in rule[1:] or top not in self.placed:
+                    continue
+                t = self.placed[top]
+                other = rule[2] if rule[1] == ref else rule[1]
+                if other in self.placed:
+                    o = self.placed[other]
+                    xy, how = (2 * t[0] - o[0], 2 * t[1] - o[1]), f'Cups {top} and {other}'
+                else:
+                    sign = -1.0 if ref == rule[1] else 1.0
+                    xy, how = (t[0] + sign * half, t[1]), f'Cup {top} and the cup spacing'
+                self.placed[ref] = (xy[0], xy[1], t[2] - self.cup_height)
+                self.get_logger().info(
+                    f'Cup {ref} tag is hidden under Cup {top}; located it from {how} at '
+                    f'({xy[0]:.3f}, {xy[1]:.3f}).'
+                )
+                break
+
+    def _level(self, cup_id, placed_refs=()):
+        """Cups below this cup's base: its LAYOUT level once placed, 0 while on the table."""
+        placed = cup_id in self.placed or cup_id in placed_refs
+        return LEVEL[cup_id] if placed else 0
+
+    def _tallest_top(self):
+        """Height of the highest cup top standing anywhere (unpicked cups: table + H)."""
+        tops = [self.table_z + self.cup_height]
+        tops += [bottom + self.cup_height for (_, _, bottom) in self.placed.values()]
+        return max(tops)
 
     def _job_pick_place(self, cup_id: int):
-        if cup_id not in self.cup_xy or self.tape_xy is None:
-            self._abort(f'No measurement for Cup {cup_id} or the tape.')
+        if cup_id not in self.cup_xy:
+            self._abort(f'No measurement for Cup {cup_id}.')
+            return
+        if cup_id == 1 and self.tape_xy is None:
+            self._abort('No measurement for the tape.')
+            return
+        self._infer_hidden_refs(cup_id)
+        missing_refs = [c for c in _layout_refs(cup_id) if c not in self.placed]
+        if missing_refs:
+            self._abort(f'Cup {cup_id} needs Cup(s) {missing_refs} placed first.')
             return
 
         cx, cy = self.cup_xy[cup_id]
@@ -816,10 +1028,41 @@ class PyramidTestRunner(Node):
         # Fingertips above the cup's bottom: grasp_depth below its top (never below 5 mm).
         grasp_h = max(self.cup_height - self.grasp_depth, 0.005)
         grasp_tip = self.table_z + grasp_h
-        # Highest thing the held cup must clear: an unpicked cup or a base cup (table + H).
-        transit_tip = self.table_z + self.cup_height + grasp_h + self.transit_clearance
         px, py, support_z = self._compute_place_target(cup_id)
-        release_tip = support_z + grasp_h + self.place_release_offset
+        # The held cup's bottom must clear the tallest cup top anywhere by transit_clearance
+        # (the structure grows: e.g. Cup 4 is carried over Cup 3).
+        transit_tip = max(self._tallest_top(), support_z) + grasp_h + self.transit_clearance
+        stacked = LAYOUT[cup_id][0] == 'on'
+        if stacked:
+            # The rim (cup_diameter) must land on the tops (cup_top_diameter) of both cups.
+            a, b = LAYOUT[cup_id][1], LAYOUT[cup_id][2]
+            ca, cb = self.placed[a], self.placed[b]
+            spacing = math.hypot(cb[0] - ca[0], cb[1] - ca[1])
+            lo = self.cup_diameter - 0.005  # supporting cups (nearly) touching
+            hi = self.cup_diameter + self.cup_top_diameter - 0.008  # rim still 4 mm on each top
+            self.get_logger().info(
+                f'Cups {a} and {b} are {spacing * 1000:.0f} mm apart (OK range '
+                f'{lo * 1000:.0f}-{hi * 1000:.0f} mm); Cup {cup_id} goes on their midpoint.'
+            )
+            if not lo <= spacing <= hi:
+                self._abort(
+                    f'Cups {a} and {b} are {spacing * 1000:.0f} mm apart, so Cup {cup_id} '
+                    f'would not rest on both (they should be '
+                    f'{self.cup_diameter + self.cup_gap:.3f} m apart).'
+                )
+                return
+        # Don't set a cup down on top of / into a cup that is still waiting on the table.
+        for other, (ox, oy) in self.cup_xy.items():
+            if other == cup_id or other in self.placed or stacked:
+                continue
+            if math.hypot(ox - px, oy - py) < self.cup_diameter + 0.005:
+                self._abort(
+                    f'Cup {other} is standing where Cup {cup_id} should go '
+                    f'({px:.3f}, {py:.3f}). Move Cup {other} out of the way.'
+                )
+                return
+        release_offset = self.stack_release_offset if stacked else self.place_release_offset
+        release_tip = support_z + grasp_h + release_offset
 
         self.get_logger().info(
             f'Cup {cup_id}: pick at ({cx:.3f}, {cy:.3f}), place at ({px:.3f}, {py:.3f}) '
@@ -828,6 +1071,8 @@ class PyramidTestRunner(Node):
         )
 
         if self.dry_run:
+            # Later cups in the dry run are checked as if this one landed on its target.
+            self.placed[cup_id] = (px, py, support_z)
             cup_w, gap, close_pos = self._grip_target()
             self.get_logger().info(
                 f'DRY RUN gripper ({self.gripper_mode} mode): would close to POS {close_pos} '
@@ -886,6 +1131,60 @@ class PyramidTestRunner(Node):
             self._dry_run_check(cup_id, targets[1:], results + [(label, ok)])
 
         self.moveit.compute_ik_async(_arm_only(self.joint_state), pose, on_ik)
+
+    def _lookup(self, child, parent):
+        try:
+            return self.tf_buffer.lookup_transform(parent, child, rclpy.time.Time())
+        except TransformException as exc:
+            self.get_logger().warn(f'TF {parent} -> {child} unavailable: {exc}')
+            return None
+
+    def _camera_offset_in_base(self):
+        """Camera position relative to tool0, in base_link axes, with the tool pointing down."""
+        tf = self._lookup(CAMERA_FRAME, 'tool0')
+        if tf is None:
+            return None
+        t = tf.transform.translation
+        v = (t.x, t.y, t.z)
+        qx, qy, qz, qw = _tool_down_quaternion(math.radians(self.gripper_yaw_deg))
+        # Rotate v by the unit quaternion (qx, qy, qz, qw).
+        u = (qx, qy, qz)
+        c1 = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+        c1 = tuple(2.0 * c for c in c1)
+        c2 = (u[1] * c1[2] - u[2] * c1[1], u[2] * c1[0] - u[0] * c1[2], u[0] * c1[1] - u[1] * c1[0])
+        return tuple(v[i] + qw * c1[i] + c2[i] for i in range(3))
+
+    def _job_look_closer(self, key, as_placed):
+        """Put the camera straight above `key` and measure it again."""
+        if not self.look_closer or self.dry_run:
+            self._job_done()
+            return
+        estimate = self.tape_xy if key == 'tape' else self.cup_xy.get(key)
+        offset = self._camera_offset_in_base()
+        if estimate is None or offset is None:
+            self.get_logger().warn(f'Cannot look closer at {self._label(key)}; skipping.')
+            self._job_done()
+            return
+        cam_z = self.look_camera_z if self.look_camera_z > 0.0 else self.start_camera_z
+        if cam_z is None:
+            self.get_logger().warn('Start-pose camera height unknown; skipping look-closer.')
+            self._job_done()
+            return
+        # Never bring the fingertips closer than 5 cm above the tallest cup.
+        tip_z = max(
+            cam_z - offset[2] - self.gripper_length,
+            self._tallest_top() + 0.05,
+        )
+        x, y = estimate[0] - offset[0], estimate[1] - offset[1]
+        self.job_queue = [
+            ('move_linear', x, y, tip_z, f'look closer at {self._label(key)}', True),
+            (
+                'observe', [key], [],
+                [key] if as_placed else [],
+                LOOK_GIVE_UP_SEC,
+            ),
+        ] + self.job_queue
+        self._job_done()
 
     def _job_record_placed(self, cup_id, x, y, bottom_z):
         self.placed[cup_id] = (x, y, bottom_z)
@@ -1052,6 +1351,11 @@ class PyramidTestRunner(Node):
             except Exception:
                 ok = False
             if ok:
+                for obj in objects:
+                    if obj.operation == CollisionObject.REMOVE:
+                        self._scene_ids.discard(obj.id)
+                    else:
+                        self._scene_ids.add(obj.id)
                 self.get_logger().info(success_msg)
             else:
                 self.get_logger().warn(f'Planning-scene update not applied ({success_msg}).')
@@ -1059,7 +1363,30 @@ class PyramidTestRunner(Node):
 
         self.scene_cli.call_async(ApplyPlanningScene.Request(scene=scene)).add_done_callback(on_done)
 
+    def _job_scene_clear(self):
+        """Remove cup cylinders left in MoveIt by earlier runs (the table stays)."""
+        if not self.scene_cli.service_is_ready():
+            self._job_done()
+            return
+        scene = PlanningScene(is_diff=True)
+        scene.world.collision_objects = [
+            self._cup_object(f'{prefix}cup_{k}', 0, 0, 0, CollisionObject.REMOVE)
+            for prefix in ('', 'placed_')
+            for k in CUP_IDS
+        ]
+
+        def on_done(_future):
+            # MoveIt reports failure for ids that were not there; that is expected.
+            self._scene_ids.clear()
+            self.get_logger().info('Cleared cup cylinders left over from earlier runs.')
+            self._job_done()
+
+        self.scene_cli.call_async(ApplyPlanningScene.Request(scene=scene)).add_done_callback(on_done)
+
     def _job_scene_remove(self, obj_id):
+        if obj_id not in self._scene_ids:
+            self._job_done()
+            return
         self._apply_scene(
             [self._cup_object(obj_id, 0.0, 0.0, 0.0, CollisionObject.REMOVE)],
             f'Removed {obj_id} from the planning scene (about to grasp it)',

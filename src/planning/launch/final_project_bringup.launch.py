@@ -85,7 +85,9 @@ def generate_launch_description():
             {
                 'marker_length': ParameterValue(
                     LaunchConfiguration('marker_length'), value_type=float
-                )
+                ),
+                # One tag per cup: IDs 1-6 (DICT_5X5_50, same printed size).
+                'tag_ids': [1, 2, 3, 4, 5, 6],
             }
         ],
     )

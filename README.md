@@ -36,7 +36,7 @@ Useful launch arguments:
 | argument | default | meaning |
 |---|---|---|
 | `dry_run` | `false` | `true` = detect and check reachability only, no motion |
-| `test_mode` | `all` | `test1` = Cup 1 only, `test2` = Cups 1 and 2, `all` = full pyramid |
+| `test_mode` | `all` | `test1`…`test5` = build cups 1 to N, `all` = all six; `cupN` = only cup N, the cups before it already standing |
 | `velocity_scale` / `acceleration_scale` | `0.15` | fraction of max joint speed/accel |
 | `run_pick_place` | `false` | `true` = also start the stacking node (moves the arm) |
 | `launch_moveit` | `true` | `false` if MoveIt is already running |
@@ -49,6 +49,8 @@ Example first test: `ros2 launch planning final_project_bringup.launch.py run_pi
 2. From the start pose, takes the median of ~1.5 s of tape and tag detections.
    The tape centroid is the **centre of Cup 1's base**, and the tape's z is used as the table height.
    Tags give only each cup's XY. Cup bottoms are taken to be on the table.
+Structure (tags 1-6): bottom row 1 2 4 along +X (`cup_diameter + cup_gap` apart, cup 1 on the tape), cups 3 and 5 on top of 1-2 and 2-4, cup 6 on top of 3-5. Cups are built in number order.
+
 3. For each cup: straight down until the fingertips are `grasp_depth` (1 cm) below the top of the cup, then close the gripper, lift straight up to a
    transit height (the held cup clears every other cup by `transit_clearance`, 6 cm), move horizontally, lower straight down, release
    `place_release_offset` (5 mm) above the support, and retreat straight up.
